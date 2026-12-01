@@ -6,7 +6,14 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const L = await import(process.env.LOGIC ? pathToFileURL(process.env.LOGIC).href : './tide-logic.js');
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const pick = (...ps) => ps.find((p) => existsSync(here(p)));
+// First match wins, so list the PUBLISHED copy's path first: a worktree's .publish is a
+// symlink into the main checkout, so '../test' there is the MAIN tree's fixtures and the
+// staged suite would grade a shipped file against data it is not shipping (shaken,
+// 2026-12-01: 329/329 with its own staged fixture gutted). Absent everywhere is a failure,
+// not an undefined path that readFileSync reports as a nonsense filename.
+const pick = (...ps) => { const h = ps.find((p) => existsSync(here(p)));
+  if (!h) { console.log(`FAIL fixture: none of ${ps.join(', ')} exists`); process.exit(1); }
+  return h; };
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => { if (cond) pass++; else { fail++; console.log(`FAIL ${name} ${extra}`); } };
@@ -21,8 +28,8 @@ const str = (x) => JSON.stringify(canon(x));
 const eq = (name, a, b) => ok(name, str(a) === str(b), `got ${str(a)} want ${str(b)}`);
 const near = (name, a, b, tol) => ok(name, Math.abs(a - b) <= tol, `got ${a} want ${b} ±${tol}`);
 
-const facts = JSON.parse(readFileSync(here(pick('../test/facts.json', 'test/facts.json')), 'utf8'));
-const noaaDir = pick('../test/noaa', 'test/noaa');
+const facts = JSON.parse(readFileSync(here(pick('test/facts.json', '../test/facts.json')), 'utf8'));
+const noaaDir = pick('test/noaa', '../test/noaa');
 const load = (sid, prod) => JSON.parse(readFileSync(here(`${noaaDir}/${sid}-${prod}.json`), 'utf8'));
 
 // --- parsing -------------------------------------------------------------------------
@@ -908,6 +915,13 @@ eq('recent: a malformed id is not stored', L.pushRecent(['A000001'], 'x'), ['A00
   eq('pick: a picked day outside the window falls back to today', L.pickDay(days, '2027-01-05', '2026-11-23'), 1);
   eq('pick: today outside the window opens the first day', L.pickDay(days, null, '2026-10-01'), 0);
   eq('pick: an empty strip opens index 0', L.pickDay([], '2026-11-23', '2026-11-23'), 0);
+  // The first day in the window is YESTERDAY (the first fetch covers yesterday .. +5), and a
+  // reader can tap it. Every check above picks a day at index 1 or later, so `i >= 0` read as
+  // `i > 0` passed the suite while silently showing today instead of the day tapped.
+  eq('pick: the first day in the window — yesterday — can be picked',
+     L.pickDay(days, days[0].date, '2026-11-23'), 0);
+  // and it is genuinely index 0, not today's index, or the check above would prove nothing
+  eq('pick: that first day is not today', [days[0].date, L.pickDay(days, null, '2026-11-23')], ['2026-11-22', 1]);
 }
 
 console.log(`${pass} passed, ${fail} failed`);
