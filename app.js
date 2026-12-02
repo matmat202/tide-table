@@ -32,6 +32,7 @@ let CURRENTS = null;         // current-prediction stations, loaded after the fi
 let flow = null;             // the nearest current station's predictions: { st, rows }
 let drawnAt = 0;            // the width the charts were last drawn for; 0 while a message shows
 let flood = null;            // NOAA's minor flood level above MLLW: { ft, by }, when it has one
+let copied = null;           // station wall-clock the shown rows were saved at, when NOAA did not answer
 
 // The reader's recent stations (tide-logic.js says why). Storage can be absent or refuse a
 // write -- private modes, a full quota -- and then the page simply forgets; it never breaks.
@@ -39,6 +40,16 @@ const RECENT_KEY = 'tide-table:recent';
 const readRecent = () => { try { return T.parseRecent(localStorage.getItem(RECENT_KEY)); } catch { return []; } };
 const saveRecent = (id) => {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(T.pushRecent(readRecent(), id))); } catch { /* forget */ }
+};
+// The last good high/low rows of each recent station (tide-logic.js says why). Saved after
+// saveRecent, so the copy kept is always one of the recent stations'.
+const COPY_KEY = 'tide-table:copies';
+const readCopies = () => { try { return T.parseCopies(localStorage.getItem(COPY_KEY)); } catch { return {}; } };
+const saveCopy = (station, got) => {
+  try {
+    const saved = T.wallNow(new Date(), station.tz);
+    localStorage.setItem(COPY_KEY, JSON.stringify(T.putCopy(readCopies(), station.id, got, saved, readRecent())));
+  } catch { /* forget */ }
 };
 
 // ---- data ---------------------------------------------------------------------------
@@ -92,10 +103,20 @@ const MDAPI = 'https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations'
 const floodUrl = (id) => `${MDAPI}/${id}/floodlevels.json`;
 const datumsUrl = (id) => `${MDAPI}/${id}/datums.json?units=english`;
 
+// Asked again after each of T.RETRY_MS when the failure is one a moment can cure: NOAA's
+// gateway 504s a cold URL, without CORS, so the page sees a network error (status 0).
 async function fetchJson(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`NOAA returned ${r.status}`);
-  return r.json();
+  for (let i = 0; ; i++) {
+    let status = 0, why = 'no answer';
+    try {
+      const r = await fetch(url);
+      if (r.ok) return await r.json();
+      status = r.status;
+      why = `NOAA returned ${r.status}`;
+    } catch (e) { why = (e && e.message) || why; }
+    if (i >= T.RETRY_MS.length || !T.retryable(status)) throw new Error(why);
+    await new Promise((res) => setTimeout(res, T.RETRY_MS[i]));
+  }
 }
 
 // Requests started before the station list is in. Each is taken once, by the first
@@ -115,11 +136,18 @@ function getJson(url) {
 
 // ---- rendering -----------------------------------------------------------------------
 
-function message(text, bad = false) {
+function message(text, bad = false, retry = null) {
   const out = $('#out');
   out.replaceChildren();
   drawnAt = 0;          // a message holds no chart, so a resize must not redraw over it
-  out.append(el('div', bad ? 'msg bad' : 'msg', text));
+  const box = el('div', bad ? 'msg bad' : 'msg', text);
+  if (retry) {
+    const b = el('button', 'retry', 'Try again');
+    b.type = 'button';
+    b.addEventListener('click', retry);
+    box.append(' ', b);
+  }
+  out.append(box);
 }
 
 // The gauge block is NOT part of the headline any more. Measured on the live page at 390px
@@ -373,6 +401,17 @@ function render() {
   out.replaceChildren();
   drawnAt = drawWidth();
   out.append(headline(current, now, false));
+  if (copied) {
+    const n = el('div', 'msg copy',
+      `NOAA did not answer, so these are its predictions as saved on this device on ${dayText(T.dayOf(copied))} at `
+      + `${T.clockText(copied)}. Predictions do not change, so the times and heights are right; `
+      + 'the curve is interpolated and there is no live gauge until NOAA answers. ');
+    const b = el('button', 'retry', 'Try again');
+    b.type = 'button';
+    b.addEventListener('click', () => show(current));
+    n.append(b);
+    out.append(n);
+  }
 
   // The strip is SEVEN days until the month arrives (yesterday .. +5), then the month's 31. With "Sun, Nov 15" on
   // every button it wrapped to three rows on a 390px phone, pushing the chart off the
@@ -411,7 +450,8 @@ function render() {
   fig.append(el('figcaption', null, (usedHourly
     ? `${capDay} · ${range} · curve from NOAA's hourly harmonic series.`
     : `${capDay} · ${range} · curve interpolated between high and low water (${hourly.length
-      ? "NOAA's hourly series did not arrive for this day" : 'this station publishes no hourly series'}).`) + gaugeCap));
+      ? "NOAA's hourly series did not arrive for this day" : copied ? 'the saved copy holds high and low water only'
+        : 'this station publishes no hourly series'}).`) + gaugeCap));
   out.append(fig);
   if (water) out.append(measured(water, longDay));
 
@@ -633,6 +673,7 @@ async function show(station) {
   water = null;
   flow = null;
   flood = null;
+  copied = null;
   $('#hits').replaceChildren();
   $('#q').value = T.stationName(station.name);
   message(`Loading tides for ${T.stationName(station.name)}…`);
@@ -640,7 +681,19 @@ async function show(station) {
     // Both asked for at once: each is a full round trip to NOAA, and in series the hourly
     // one held the first draw back by ~0.6 s on a phone link (site-speed, 2026-10-28).
     const hourlyP = getJson(predictionUrl(station.id, 'h')).then(T.parseHourly).catch(() => []);
-    const hiloRaw = await getJson(predictionUrl(station.id, 'hilo'));
+    let hiloRaw;
+    try { hiloRaw = await getJson(predictionUrl(station.id, 'hilo')); } catch (e) {
+      // NOAA did not answer even after the retries. A copy saved on an earlier visit is
+      // NOAA's own answer and still exact; without one, the message below says so.
+      const copy = T.copyFor(readCopies(), station.id, T.wallNow(new Date(), station.tz));
+      if (!copy || current !== station) throw e;
+      rows = copy.rows;
+      hourly = [];
+      copied = copy.saved;
+      saveRecent(station.id);
+      render();
+      return;
+    }
     const err = T.errorOf(hiloRaw);
     if (err) { message(`NOAA could not predict this station: ${err}`, true); return; }
     rows = T.parseRows(hiloRaw);
@@ -652,6 +705,7 @@ async function show(station) {
     url.searchParams.set('station', station.id);
     history.replaceState(null, '', url);
     saveRecent(station.id);
+    saveCopy(station, rows);
     render();
     // Not awaited: the gauge is independent of the month list, and waiting behind that
     // 30-day request held the block back by seconds on the live site (2026-10-27).
@@ -671,11 +725,12 @@ async function show(station) {
         month = got;
         rows = T.mergeByTime(rows, got);
         hourly = T.mergeByTime(hourly, hm);
+        saveCopy(station, rows);
         render();
       }
     } catch { /* the list is a bonus; its failure leaves the page as it was */ }
   } catch (e) {
-    message(`Could not reach NOAA: ${e.message}`, true);
+    if (current === station) message(`Could not reach NOAA: ${e.message}`, true, () => show(station));
   }
 }
 

@@ -698,3 +698,51 @@ export function pickDay(days, picked, today) {
   const t = days.findIndex((d) => d.date === today);
   return t < 0 ? 0 : t;
 }
+
+// ---- when NOAA does not answer ----------------------------------------------------------------
+
+// NOAA's gateway 504s a cold URL -- the first browser request of the day for a given query --
+// and that 504 carries no CORS header, so the page sees only "Failed to fetch"; the same URL
+// answers a few seconds later (seen live from the hub, 2026-12-01). A failed network call
+// (status 0) or a 5xx/429 is worth asking again after RETRY_MS; any other 4xx is NOAA saying no,
+// and asking again would only delay the message.
+export const RETRY_MS = [1500, 4000];
+export function retryable(status) {
+  return status === 0 || status === 429 || (status >= 500 && status <= 599);
+}
+
+// A copy of the last good high/low rows for each recent station, kept on the device. Tide
+// predictions are fixed instants -- NOAA's answer for 3 pm next Tuesday does not change -- so
+// a saved copy is exact, not an estimate, for as long as it reaches past now. That matters
+// most where a tide page is used: on a beach, with one bar of signal.
+// Storage is untrusted (see parseRecent): every row goes back through parseRows, and only
+// ids shaped like NOAA's survive.
+export function parseCopies(raw) {
+  let got;
+  try { got = JSON.parse(raw); } catch { return {}; }
+  if (!got || typeof got !== 'object' || Array.isArray(got)) return {};
+  const out = {};
+  for (const [id, c] of Object.entries(got)) {
+    if (!STATION_ID.test(id) || !c || typeof c.saved !== 'string' || !Array.isArray(c.rows)) continue;
+    const rows = parseRows({ predictions: c.rows });
+    if (rows.length) out[id] = { saved: c.saved, rows };
+  }
+  return out;
+}
+
+// `copies` with this station's rows saved as of `saved`, keeping only the stations in `keep`
+// (the recent list), so storage holds at most RECENT_MAX stations' months.
+export function putCopy(copies, id, rows, saved, keep) {
+  const out = {};
+  for (const k of keep) if (k !== id && copies[k]) out[k] = copies[k];
+  if (STATION_ID.test(id) && rows.length) out[id] = { saved, rows };
+  return out;
+}
+
+// The saved rows for a station, if any of them is still to come at station wall-clock `now`;
+// a copy wholly in the past would only say "no further tides", which is no help.
+export function copyFor(copies, id, now) {
+  const c = copies[id];
+  if (!c || !c.rows.some((r) => r.t >= now)) return null;
+  return c;
+}

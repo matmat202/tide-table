@@ -924,5 +924,58 @@ eq('recent: a malformed id is not stored', L.pushRecent(['A000001'], 'x'), ['A00
   eq('pick: that first day is not today', [days[0].date, L.pickDay(days, null, '2026-11-23')], ['2026-11-22', 1]);
 }
 
+// ---- when NOAA does not answer ------------------------------------------------------------
+// The failure the hub saw live (2026-12-01): a 504 with no CORS header arrives as status 0.
+{
+  for (const st of [0, 429, 500, 502, 503, 504, 599]) ok(`retry: status ${st} is asked again`, L.retryable(st) === true);
+  for (const st of [200, 400, 403, 404, 499, 600]) ok(`retry: status ${st} is not`, L.retryable(st) === false);
+  ok('retry: two waits, shortest first', L.RETRY_MS.length === 2 && L.RETRY_MS[0] < L.RETRY_MS[1] && L.RETRY_MS[0] >= 500,
+     JSON.stringify(L.RETRY_MS));
+  ok('retry: the waits total under 10 s, or the reader gives up first',
+     L.RETRY_MS.reduce((a, b) => a + b, 0) <= 10000);
+
+  // Three rows, stored out of order and one malformed: the copy must come back sorted and clean.
+  const rowsIn = [
+    { t: '2026-12-02 05:30', v: 9.555, type: 'H' },
+    { t: '2026-12-01 23:06', v: 0.315, type: 'L' },
+    { t: '2026-12-02 11:36', v: 0.947, type: 'L' },
+  ];
+  const clean = L.parseRows({ predictions: rowsIn });
+  const one = L.putCopy({}, '8443970', clean, '2026-12-01 23:38', ['8443970']);
+  const back = L.parseCopies(JSON.stringify(one));
+  eq('copy: survives storage exactly', back, { '8443970': { saved: '2026-12-01 23:38', rows: clean } });
+  eq('copy: rows come back sorted', back['8443970'].rows.map((r) => r.t),
+     ['2026-12-01 23:06', '2026-12-02 05:30', '2026-12-02 11:36']);
+  const dirty = JSON.stringify({
+    '8443970': { saved: '2026-12-01 23:38', rows: [...rowsIn, { t: 'soon', v: 1, type: 'H' }, { t: '2026-12-03 01:00', v: 'x', type: 'L' }] },
+    '<img>': { saved: '2026-12-01 23:38', rows: rowsIn },
+    '9414290': { saved: 7, rows: rowsIn },
+    '9447130': { saved: '2026-12-01 20:00', rows: 'no' },
+    '1612340': { saved: '2026-12-01 20:00', rows: [{ t: 'bad', v: 1, type: 'H' }] },
+  });
+  eq('copy: storage is untrusted — bad ids, rows and fields dropped', L.parseCopies(dirty),
+     { '8443970': { saved: '2026-12-01 23:38', rows: clean } });
+  eq('copy: garbage in storage is no copies', L.parseCopies('{not json'), {});
+  eq('copy: null storage is no copies', L.parseCopies(null), {});
+  eq('copy: a list is no copies', L.parseCopies('[1,2]'), {});
+
+  // putCopy keeps only the recent stations, and replaces this one's older copy.
+  const older = { '8443970': { saved: '2026-11-20 08:00', rows: clean.slice(0, 1) },
+                  '9414290': { saved: '2026-11-29 08:00', rows: clean },
+                  '9447130': { saved: '2026-11-28 08:00', rows: clean } };
+  const kept = L.putCopy(older, '8443970', clean, '2026-12-01 23:38', ['8443970', '9414290']);
+  eq('copy: only recent stations are kept', Object.keys(kept).sort(), ['8443970', '9414290']);
+  eq('copy: this station\'s copy is replaced by the newer one', kept['8443970'], { saved: '2026-12-01 23:38', rows: clean });
+  eq('copy: another recent station\'s copy is untouched', kept['9414290'], older['9414290']);
+  eq('copy: no rows saves nothing new', L.putCopy({}, '8443970', [], '2026-12-01 23:38', ['8443970']), {});
+  eq('copy: a bad id saves nothing', L.putCopy({}, '<x>', clean, '2026-12-01 23:38', ['<x>']), {});
+
+  // copyFor: usable only while a tide in it is still to come, at the station's wall clock.
+  eq('copy: found while a tide is still ahead', L.copyFor(back, '8443970', '2026-12-02 06:00'), back['8443970']);
+  eq('copy: found at the exact minute of its last tide', L.copyFor(back, '8443970', '2026-12-02 11:36'), back['8443970']);
+  eq('copy: wholly in the past is no copy', L.copyFor(back, '8443970', '2026-12-02 11:37'), null);
+  eq('copy: another station\'s copy is never used', L.copyFor(back, '9414290', '2026-12-01 12:00'), null);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
