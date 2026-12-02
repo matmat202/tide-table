@@ -933,6 +933,12 @@ eq('recent: a malformed id is not stored', L.pushRecent(['A000001'], 'x'), ['A00
      JSON.stringify(L.RETRY_MS));
   ok('retry: the waits total under 10 s, or the reader gives up first',
      L.RETRY_MS.reduce((a, b) => a + b, 0) <= 10000);
+  // The bounds above are satisfied by 1501 and 4001 as happily as by the real values, so
+  // they pinned nothing: the equivalence sweep said both off-by-one mutants CHANGE what the
+  // page does and no check caught either (2026-12-02). These are the waits measured against
+  // NOAA's cold-URL 504 from the hub on 2026-12-01 -- a figure about the outside world, so
+  // it gets an exact assertion and a reason to move it, not a range.
+  eq('retry: the two waits are the measured ones, 1.5 s then 4 s', L.RETRY_MS, [1500, 4000]);
 
   // Three rows, stored out of order and one malformed: the copy must come back sorted and clean.
   const rowsIn = [
@@ -958,6 +964,16 @@ eq('recent: a malformed id is not stored', L.pushRecent(['A000001'], 'x'), ['A00
   eq('copy: garbage in storage is no copies', L.parseCopies('{not json'), {});
   eq('copy: null storage is no copies', L.parseCopies(null), {});
   eq('copy: a list is no copies', L.parseCopies('[1,2]'), {});
+  // Why the Array.isArray arm is not redundant with the STATION_ID filter below it: a short
+  // list is rejected either way, because Object.entries gives index keys ('0', '1') that no
+  // station id can match. At index 10000 the key is '10000' -- five digits, which STATION_ID
+  // accepts -- and without this arm a hand-written list would load as a station's saved
+  // tides. Found by the equivalence sweep, which could tell `||` from `&&` here only once
+  // it was fed a list this long (2026-12-02).
+  const longList = new Array(10001).fill(0);
+  longList[10000] = { saved: '2026-12-01 23:38', rows: [{ t: '2026-12-02 05:30', v: '9.5', type: 'H' }] };
+  eq('copy: a list is no copies however long, even where an index looks like a station id',
+     L.parseCopies(JSON.stringify(longList)), {});
 
   // putCopy keeps only the recent stations, and replaces this one's older copy.
   const older = { '8443970': { saved: '2026-11-20 08:00', rows: clean.slice(0, 1) },
@@ -969,6 +985,17 @@ eq('recent: a malformed id is not stored', L.pushRecent(['A000001'], 'x'), ['A00
   eq('copy: another recent station\'s copy is untouched', kept['9414290'], older['9414290']);
   eq('copy: no rows saves nothing new', L.putCopy({}, '8443970', [], '2026-12-01 23:38', ['8443970']), {});
   eq('copy: a bad id saves nothing', L.putCopy({}, '<x>', clean, '2026-12-01 23:38', ['<x>']), {});
+  // `keep` is the RECENT list, and a station can be recent without ever having been saved
+  // (its fetch failed, which is the whole reason copies exist). The carry-over guard is
+  // `k !== id && copies[k]`; read as `||` it carries every recent station whether or not
+  // there is anything to carry, writing `{'9455920': undefined}` into storage -- which
+  // JSON.stringify then drops silently, so nothing downstream would have complained. No
+  // check had a recent station with no copy, so the mutant survived (2026-12-02).
+  const sparse = L.putCopy(older, '8443970', clean, '2026-12-01 23:38',
+                           ['8443970', '9414290', '9455920']);
+  eq('copy: a recent station with nothing saved adds no key at all',
+     Object.keys(sparse).sort(), ['8443970', '9414290']);
+  ok('copy: ...not a key holding undefined', !('9455920' in sparse), JSON.stringify(Object.keys(sparse)));
 
   // copyFor: usable only while a tide in it is still to come, at the station's wall clock.
   eq('copy: found while a tide is still ahead', L.copyFor(back, '8443970', '2026-12-02 06:00'), back['8443970']);
