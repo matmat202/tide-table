@@ -1031,6 +1031,20 @@ eq('recent: a malformed id is not stored', L.pushRecent(['A000001'], 'x'), ['A00
   eq('when: no series means nothing is next', L.rowWhen(sf[1], '2026-12-02 09:00', []), '');
   eq('when: a row with no time is unmarked', L.rowWhen({ v: 1 }, '2026-12-02 09:00', sf), '');
   eq('when: no clock is unmarked', L.rowWhen(sf[1], undefined, sf), '');
+  // The guard's three disjuncts, one test each -- added 2026-12-03 after mutwatch found
+  // both `||`s in it survivable. `!r` was untested at all: under `!r && ...` a missing row
+  // reaches `typeof r.t` and throws, and nothing noticed. The second `||` is subtler: for
+  // every ORDINARY malformed row (t missing, null, a number) the body happens to return ''
+  // as well, so only a t that is not a string but STRINGIFIES to a comparable time tells
+  // the two apart -- ["2026-12-02 06:00"] is valid JSON a bad feed can send, and under
+  // `typeof r.t !== 'string' && typeof now !== 'string'` it reads as 'past'. The guard is
+  // a typeof check and must not be a comparison that works by accident.
+  eq('when: a missing row is unmarked, not a crash', L.rowWhen(null, '2026-12-02 09:00', sf), '');
+  eq('when: an undefined row is unmarked', L.rowWhen(undefined, '2026-12-02 09:00', sf), '');
+  eq('when: a non-string time that stringifies to one is still unmarked',
+     L.rowWhen({ t: ['2026-12-02 06:00'], v: 1 }, '2026-12-02 09:00', sf), '');
+  eq('when: a non-string clock that stringifies to one is still unmarked',
+     L.rowWhen(sf[1], ['2026-12-02 23:00'], sf), '');
   // Currents carry other type strings; only the time matters.
   const cur = [{ t: '2026-12-02 19:15', type: 'slack' }, { t: '2026-12-02 21:27', type: 'ebb', kn: 1 },
                { t: '2026-12-03 00:41', type: 'slack' }];
