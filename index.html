@@ -131,6 +131,12 @@ th+th,td+td{padding-left:12px}
   padding:2px 6px;border-radius:3px;border:1px solid currentColor}
 .tag.h{color:var(--high)} .tag.l{color:var(--low)}
 .tag.flood{color:var(--high)} .tag.ebb{color:var(--low)} .tag.slack{color:var(--ink-2)}
+/* Rows already gone today read muted, and the next one bold: at 8 pm the table otherwise
+   reads as three tides to come. The word ("passed", "next") carries it, not the colour. */
+tr.past td,tr.past .tag{color:var(--muted)}
+tr.next td{font-weight:700}
+.when{font-size:11px;color:var(--muted);margin-left:7px;font-weight:600}
+tr.next .when{color:var(--ink)}
 /* Seven day buttons do not fit one row on a phone. They used to WRAP, to three rows at
    390px, which pushed the chart off the first screen. One row that scrolls itself: the
    strip takes the overflow so the page does not, exactly as .tscroll does for the table. */

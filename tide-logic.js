@@ -94,6 +94,17 @@ export function nextTide(rows, now) {
   return { next: null, prev, index: -1 };
 }
 
+// Where a listed row stands against `now`: 'past', 'next' (the first row of the WHOLE
+// series at or after now, not the first on the day shown -- on Friday's table nothing is
+// "next" on a Wednesday), or '' for later. At 8 pm the day's table read as three tides
+// to come, all of them gone; the headline was the only place that knew.
+export function rowWhen(r, now, all) {
+  if (!r || typeof r.t !== 'string' || typeof now !== 'string') return '';
+  if (r.t < now) return 'past';
+  const { next } = nextTide(all || [], now);
+  return next && next.t === r.t ? 'next' : '';
+}
+
 // "in 3h 12m" / "in 47m" / "now". Never negative: a past tide is the caller's bug to fix,
 // not something to render as "in -2h".
 export function untilText(now, then) {

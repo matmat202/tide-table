@@ -1004,5 +1004,38 @@ eq('recent: a malformed id is not stored', L.pushRecent(['A000001'], 'x'), ['A00
   eq('copy: another station\'s copy is never used', L.copyFor(back, '9414290', '2026-12-01 12:00'), null);
 }
 
+// --- a listed row against now: passed, next, or later ------------------------------------
+{
+  // San Francisco's 2026-12-02 tides as NOAA gave them, and the next day's: at 8:25 pm all
+  // three of today's are gone and the next is tomorrow's 12:15 am.
+  const sf = [{ t: '2026-12-02 06:31', v: 5.684, type: 'H' }, { t: '2026-12-02 12:47', v: 1.482, type: 'L' },
+              { t: '2026-12-02 18:36', v: 4.142, type: 'H' }, { t: '2026-12-03 00:15', v: 1.223, type: 'L' },
+              { t: '2026-12-03 07:12', v: 5.939, type: 'H' }];
+  const at = (now) => sf.map((r) => L.rowWhen(r, now, sf));
+  eq('when: evening -- every row of today has passed, the next is tomorrow\'s first', at('2026-12-02 20:25'),
+     ['past', 'past', 'past', 'next', '']);
+  eq('when: midday -- one passed, one next, the rest later', at('2026-12-02 09:00'),
+     ['past', 'next', '', '', '']);
+  eq('when: at the exact minute of a tide it is next, not passed', at('2026-12-02 12:47'),
+     ['past', 'next', '', '', '']);
+  eq('when: one minute after it has passed', at('2026-12-02 12:48'),
+     ['past', 'past', 'next', '', '']);
+  eq('when: before the window nothing has passed', at('2026-12-01 23:00'),
+     ['next', '', '', '', '']);
+  eq('when: after the window everything has', at('2026-12-04 00:00'),
+     ['past', 'past', 'past', 'past', 'past']);
+  // The table shows one DAY, but "next" is the series': Thursday's first row is not next
+  // while Wednesday still has a tide to come.
+  const thu = sf.filter((r) => r.t.startsWith('2026-12-03'));
+  eq('when: a later day\'s first row is not next while today still has one', thu.map((r) => L.rowWhen(r, '2026-12-02 09:00', sf)), ['', '']);
+  eq('when: no series means nothing is next', L.rowWhen(sf[1], '2026-12-02 09:00', []), '');
+  eq('when: a row with no time is unmarked', L.rowWhen({ v: 1 }, '2026-12-02 09:00', sf), '');
+  eq('when: no clock is unmarked', L.rowWhen(sf[1], undefined, sf), '');
+  // Currents carry other type strings; only the time matters.
+  const cur = [{ t: '2026-12-02 19:15', type: 'slack' }, { t: '2026-12-02 21:27', type: 'ebb', kn: 1 },
+               { t: '2026-12-03 00:41', type: 'slack' }];
+  eq('when: currents mark the same way', cur.map((r) => L.rowWhen(r, '2026-12-02 20:25', cur)), ['past', 'next', '']);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

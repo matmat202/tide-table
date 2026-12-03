@@ -334,7 +334,15 @@ function chart(day, now) {
   return { svg, usedHourly, measured: seen.length > 0 };
 }
 
-function table(day) {
+// A row's kind cell: the tag, then "passed" / "next" in words, so the marking is not
+// colour alone and a screen reader hears it too.
+function whenRow(tr, kind, when) {
+  if (!when) return;
+  tr.className = when;
+  kind.append(el('span', 'when', when === 'past' ? 'passed' : 'next'));
+}
+
+function table(day, now) {
   const t = el('table');
   const head = el('tr');
   for (const [h, cls] of [['Tide', ''], ['Time', 'num'], ['Height', 'num']]) {
@@ -353,6 +361,7 @@ function table(day) {
     const kind = el('td', 'kind');
     kind.append(el('span', `tag ${r.type === T.H ? 'h' : 'l'}`, r.type === T.H ? 'High' : 'Low'));
     tr.append(kind);
+    whenRow(tr, kind, T.rowWhen(r, now, rows));
     tr.append(el('td', 'num', T.clockText(r.t)));
     tr.append(el('td', 'num', T.heightText(r.v)));
     body.append(tr);
@@ -456,7 +465,7 @@ function render() {
   if (water) out.append(measured(water, longDay));
 
   out.append(el('h3', null, longDay === 'today' ? 'Tides today' : `Tides on ${longDay}`));
-  out.append(scroller(table(day)));
+  out.append(scroller(table(day, now)));
   if (flow) out.append(currentsBlock(flow, day, now, longDay));
   if (month.length) out.append(lows(T.daylightLows(month, current, now, 5)));
   if (month.length) out.append(rangeBlock(month, now));
@@ -654,6 +663,7 @@ function currentsBlock({ st, rows: cur }, day, now, longDay = 'today') {
     const kind = el('td', 'kind');
     kind.append(el('span', `tag ${r.type}`, r.type === T.SLACK ? 'Slack' : r.type === T.FLOOD ? 'Peak flood' : 'Peak ebb'));
     tr.append(kind);
+    whenRow(tr, kind, T.rowWhen(r, now, cur));
     tr.append(el('td', 'num', T.clockText(r.t)));
     tr.append(el('td', 'num', r.type === T.SLACK ? '—' : `${r.kn.toFixed(1)} kn`));
     tr.append(el('td', 'num', r.dir === null ? '—' : `${T.compass(r.dir)} ${Math.round(r.dir)}°`));
