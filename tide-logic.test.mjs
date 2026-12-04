@@ -360,6 +360,40 @@ eq('a negative height uses a real minus sign', L.heightText(-1.044), '−1.0\u00
 eq('zero is not negative zero', L.heightText(0), '0.0\u00a0ft');
 eq('metres if asked', L.heightText(2.03, 'm'), '2.0\u00a0m');
 
+// --- feet or metres: every height is fetched in feet and converted only as text ---------------
+eq('feet by default, as heightText', L.heightIn(6.646), L.heightText(6.646));
+eq('feet asked for', L.heightIn(-1.044, 'ft'), '−1.0 ft');
+eq('6.134 ft (SF, Dec 4) is 1.87 m', L.heightIn(6.134, 'm'), '1.87 m');
+eq('metres keep the minus sign', L.heightIn(-1.5, 'm'), '−0.46 m');
+eq('exactly one foot', L.heightIn(1, 'm'), '0.30 m');
+eq('an unknown unit is feet, not a mislabelled number', L.heightIn(2, 'yd'), '2.0 ft');
+eq('parseUnit keeps ft', L.parseUnit('ft'), 'ft');
+eq('parseUnit keeps m', L.parseUnit('m'), 'm');
+for (const bad of [null, '', 'M', 'metres', '"m"', undefined]) eq(`parseUnit drops ${String(bad)}`, L.parseUnit(bad), null);
+eq('en-US reads feet', L.defaultUnit(['en-US', 'es-MX']), 'ft');
+eq('es-MX reads metres', L.defaultUnit(['es-MX', 'en-US']), 'm');
+eq('en-GB reads metres', L.defaultUnit(['en-GB']), 'm');
+eq('lowercase region', L.defaultUnit(['en-us']), 'ft');
+eq('a script subtag before the region', L.defaultUnit(['zh-Hant-US']), 'ft');
+eq('a numeric region is not the US', L.defaultUnit(['es-419']), 'm');
+eq('Liberia prints feet', L.defaultUnit(['en-LR']), 'ft');
+eq('a bare en keeps the old default', L.defaultUnit(['en']), 'ft');
+eq('a bare es is metres', L.defaultUnit(['es']), 'm');
+eq('the FIRST language decides', L.defaultUnit(['fr-FR', 'en-US']), 'm');
+eq('empty strings are skipped', L.defaultUnit(['', 'en-GB']), 'm');
+eq('no languages at all keeps feet', L.defaultUnit([]), 'ft');
+eq('not a list keeps feet', L.defaultUnit(undefined), 'ft');
+eq('a departure in metres', L.departureText(1.1136, 'm'), '0.34 m above the prediction');
+eq('a departure in feet by default', L.departureText(-1.1136), '1.1 ft below the prediction');
+eq('calm is calm in either unit', L.departureText(0.2, 'm'), 'about as predicted');
+// The at-band is half the last printed digit IN THE UNIT ON SHOW: 0.03 ft is "0.0 ft" in
+// feet (at) but 0.01 m in metres (a real centimetre, so not "at").
+eq('0.03 ft off is at, in feet', L.floodMarginText(7, 7.03), 'at flood level');
+eq('0.03 ft off is a centimetre, in metres', L.floodMarginText(7, 7.03, 'm'), '0.01 m below');
+eq('0.01 ft off is at, in metres', L.floodMarginText(7, 7.01, 'm'), 'at flood level');
+eq('over, in metres', L.floodMarginText(13, 12.5, 'm'), '0.15 m over');
+eq('0.1 ft off is not at, in feet', L.floodMarginText(7, 7.1), `0.1${L.NB}ft below`);
+
 // --- the month's best low tides, in daylight ------------------------------------------------------
 // Sun times pinned to the Daylight site's sun-logic.js (itself checked against NOAA's solar
 // calculator) at the minute; Honolulu's 5:50/7:16 solstice is also the published almanac value.

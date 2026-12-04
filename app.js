@@ -41,6 +41,25 @@ const readRecent = () => { try { return T.parseRecent(localStorage.getItem(RECEN
 const saveRecent = (id) => {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(T.pushRecent(readRecent(), id))); } catch { /* forget */ }
 };
+// Feet or metres (tide-logic.js says why). A choice the reader made wins; until they make
+// one, their browser's language decides. Every height on the page goes through hText.
+const UNIT_KEY = 'tide-table:unit';
+let UNIT = (() => {
+  try { const u = T.parseUnit(localStorage.getItem(UNIT_KEY)); if (u) return u; } catch { /* none */ }
+  return T.defaultUnit(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+})();
+const hText = (ft) => T.heightIn(ft, UNIT);
+const sayUnit = () => {
+  const src = $('#src-unit');
+  if (src) src.textContent = UNIT === 'm' ? 'in metres, converted from NOAA\'s feet' : 'in feet';
+};
+function setUnit(u) {
+  UNIT = u;
+  try { localStorage.setItem(UNIT_KEY, u); } catch { /* forget */ }
+  sayUnit();
+  render();
+}
+
 // The last good high/low rows of each recent station (tide-logic.js says why). Saved after
 // saveRecent, so the copy kept is always one of the recent stations'.
 const COPY_KEY = 'tide-table:copies';
@@ -155,8 +174,27 @@ function message(text, bad = false, retry = null) {
 // reading plus its wind/pressure caveat -- sitting between the headline and the day strip.
 // It is supplementary to the chart, not a preamble to it, so render() appends it under the
 // chart instead. Its note still says "the table below", which is still true there.
+// Two buttons, the unit on show pressed. In the headline card because that is where the
+// first height is read; switching redraws the whole page in the other unit.
+function unitSwitch() {
+  const g = el('div', 'units');
+  g.setAttribute('role', 'group');
+  g.setAttribute('aria-label', 'Height unit');
+  for (const [u, name] of [['ft', 'feet'], ['m', 'metres']]) {
+    const b = el('button', null, u);
+    b.type = 'button';
+    b.dataset.unit = u;
+    b.title = `Heights in ${name}`;
+    b.setAttribute('aria-pressed', String(UNIT === u));
+    b.addEventListener('click', () => { if (UNIT !== u) setUnit(u); });
+    g.append(b);
+  }
+  return g;
+}
+
 function headline(station, now, withWater = true) {
   const box = el('div', 'now');
+  box.append(unitSwitch());
   box.append(el('p', 'station', `${T.stationName(station.name)} · ${station.region} · station ${station.id}`));
 
   const { next, prev } = T.nextTide(rows, now);
@@ -174,7 +212,7 @@ function headline(station, now, withWater = true) {
   box.append(p);
 
   const after = rows[T.nextTide(rows, now).index + 1];
-  const bits = [`${T.heightText(next.v)} above MLLW`];
+  const bits = [`${hText(next.v)} above MLLW`];
   if (prev) bits.push(`last ${prev.type === T.H ? 'high' : 'low'} was ${T.clockText(prev.t)}`);
   if (after) bits.push(`then ${after.type === T.H ? 'high' : 'low'} at ${T.clockText(after.t)}`);
   box.append(el('p', 'after', bits.join(' · ')));
@@ -202,18 +240,18 @@ function measured({ gauge, dep, temp }, longDay = 'today') {
   if (dep) {
     const p = el('p', 'meas');
     const calm = Math.abs(dep.diff) < T.CALM_FT;
-    p.append(document.createTextNode(`${where}, the water measured ${T.heightText(dep.v)} at ${T.clockText(dep.t)}: `));
-    p.append(el('b', calm ? null : dep.diff > 0 ? 'up' : 'down', T.departureText(dep.diff)));
+    p.append(document.createTextNode(`${where}, the water measured ${hText(dep.v)} at ${T.clockText(dep.t)}: `));
+    p.append(el('b', calm ? null : dep.diff > 0 ? 'up' : 'down', T.departureText(dep.diff, UNIT)));
     p.append(document.createTextNode('.'));
     box.append(p);
     if (!calm) {
-      box.append(el('p', 'note', `Wind, air pressure and river flow move the water as well as the moon. While this lasts, tides ${gauge.km > 0 ? 'nearby' : 'here'} run about ${Math.abs(dep.diff).toFixed(1)}${T.NB}ft ${dep.diff > 0 ? 'higher' : 'lower'} than ${longDay === 'today' ? 'the table below' : `predicted. That is a reading from now, not a forecast for ${longDay}`}.`));
+      box.append(el('p', 'note', `Wind, air pressure and river flow move the water as well as the moon. While this lasts, tides ${gauge.km > 0 ? 'nearby' : 'here'} run about ${hText(Math.abs(dep.diff))} ${dep.diff > 0 ? 'higher' : 'lower'} than ${longDay === 'today' ? 'the table below' : `predicted. That is a reading from now, not a forecast for ${longDay}`}.`));
     }
     if (ago(gauge, dep.t) > STALE_MIN) box.append(el('p', 'note', `That is the gauge's latest reading; it has not reported since ${T.clockText(dep.t)}.`));
   } else {
     box.append(el('p', 'note', `${where} has no reading for the last two hours.`));
   }
-  if (temp && ago(gauge, temp.t) <= STALE_MIN) box.append(el('p', 'temp', `Water ${temp.v.toFixed(1)} °F (${((temp.v - 32) / 1.8).toFixed(1)} °C) at ${T.clockText(temp.t)}.`));
+  if (temp && ago(gauge, temp.t) <= STALE_MIN) box.append(el('p', 'temp', `Water ${UNIT === 'm' ? `${((temp.v - 32) / 1.8).toFixed(1)} °C (${temp.v.toFixed(1)} °F)` : `${temp.v.toFixed(1)} °F (${((temp.v - 32) / 1.8).toFixed(1)} °C)`} at ${T.clockText(temp.t)}.`));
   return box;
 }
 
@@ -328,7 +366,7 @@ function chart(day, now) {
     }
   }
 
-  const kinds = dayRows.map((r) => `${r.type === T.H ? 'high' : 'low'} ${T.clockText(r.t)} at ${T.heightText(r.v)}`);
+  const kinds = dayRows.map((r) => `${r.type === T.H ? 'high' : 'low'} ${T.clockText(r.t)} at ${hText(r.v)}`);
   const said = seen.length ? ' The gauge\'s measured level is drawn as a dark line.' : '';
   svg.setAttribute('aria-label', `Tide curve for ${day.date}: ${kinds.join(', ')}.${said}`);
   return { svg, usedHourly, measured: seen.length > 0 };
@@ -363,7 +401,7 @@ function table(day, now) {
     tr.append(kind);
     whenRow(tr, kind, T.rowWhen(r, now, rows));
     tr.append(el('td', 'num', T.clockText(r.t)));
-    tr.append(el('td', 'num', T.heightText(r.v)));
+    tr.append(el('td', 'num', hText(r.v)));
     body.append(tr);
   }
   t.append(body);
@@ -453,7 +491,7 @@ function render() {
   const { svg, usedHourly, measured: drewGauge } = chart(day, now);
   fig.append(svg);
   const range = day.range === null ? 'only one kind of tide this day, so no range'
-    : `range ${day.range.toFixed(1)}${T.NB}ft`;
+    : `range ${hText(day.range)}`;
   const capDay = longDay === 'today' ? dayText(day.date) : longDay;
   const gaugeCap = drewGauge ? ' Dark line: what the gauge measured.' : '';
   fig.append(el('figcaption', null, (usedHourly
@@ -503,7 +541,7 @@ function rangeBlock(monthRows, now) {
   const today = T.dayOf(now);
   const days = all.filter((d) => d.date >= today);
   const ahead = (ds) => ds.filter((d) => d.date >= today);
-  const list = (ds) => ds.map((d) => `${dayText(d.date).replace(/ /g, T.NB)} (${T.heightText(d.swing)})`).join(' and ');
+  const list = (ds) => ds.map((d) => `${dayText(d.date).replace(/ /g, T.NB)} (${hText(d.swing)})`).join(' and ');
   const b = ahead(big), s = ahead(small);
   const said = [b.length ? `Biggest swings around ${list(b)}` : '', s.length ? `smallest around ${list(s)}` : '']
     .filter(Boolean).join('; ');
@@ -535,7 +573,7 @@ function rangeBlock(monthRows, now) {
     bar.setAttribute('y', floor - h); bar.setAttribute('height', h);
     bar.setAttribute('fill', isBig.has(d.date) ? 'var(--sea)' : 'var(--rule)');
     const tip = document.createElementNS(svg.namespaceURI, 'title');
-    tip.textContent = `${dayText(d.date)}: ${T.heightText(d.swing)}`;
+    tip.textContent = `${dayText(d.date)}: ${hText(d.swing)}`;
     bar.append(tip);
     svg.append(bar);
     // A label is wider than its bar, so it clears the tallest bar it spans, not just its own.
@@ -560,8 +598,8 @@ function kings(list, fl) {
     sec.append(el('p', 'note', 'No high tide is predicted here in the next 30 days.'));
     return sec;
   }
-  const level = fl ? `${fl.by === 'NWS' ? 'The National Weather Service' : 'NOAA'} counts minor flooding here from ${T.heightText(fl.ft)}.` : '';
-  sec.append(el('p', 'note', `The month's king tides, highest first, one per day. ${level} These are predictions of the tide alone: wind and low pressure can add a foot or more on the day.`.replace(/ +/g, ' ')));
+  const level = fl ? `${fl.by === 'NWS' ? 'The National Weather Service' : 'NOAA'} counts minor flooding here from ${hText(fl.ft)}.` : '';
+  sec.append(el('p', 'note', `The month's king tides, highest first, one per day. ${level} These are predictions of the tide alone: wind and low pressure can add ${UNIT === 'm' ? '30 cm' : 'a foot'} or more on the day.`.replace(/ +/g, ' ')));
   const t = el('table');
   const head = el('tr');
   const cols = [['Day', ''], ['Time', 'num'], ['Height', 'num']];
@@ -579,8 +617,8 @@ function kings(list, fl) {
     const tr = el('tr');
     tr.append(dayCell(T.dayOf(r.t), dayText(T.dayOf(r.t))));
     tr.append(el('td', 'num', T.clockText(r.t)));
-    tr.append(el('td', 'num', T.heightText(r.v)));
-    if (fl) tr.append(el('td', fl.ft - r.v < 0.05 ? 'num flood' : 'num', T.floodMarginText(r.v, fl.ft)));
+    tr.append(el('td', 'num', hText(r.v)));
+    if (fl) tr.append(el('td', fl.ft - r.v < 0.05 ? 'num flood' : 'num', T.floodMarginText(r.v, fl.ft, UNIT)));
     body.append(tr);
   }
   t.append(body);
@@ -597,7 +635,7 @@ function lows(list) {
     sec.append(el('p', 'note', 'No low tide falls between sunrise and sunset here in the next 30 days.'));
     return sec;
   }
-  sec.append(el('p', 'note', 'Low water between sunrise and sunset at the station, lowest first — the ones worth going out on the rocks for. Below 0 ft is a minus tide.'));
+  sec.append(el('p', 'note', 'Low water between sunrise and sunset at the station, lowest first — the ones worth going out on the rocks for. Below 0 is a minus tide.'));
   const t = el('table');
   const head = el('tr');
   for (const [h, cls] of [['Day', ''], ['Time', 'num'], ['Height', 'num']]) {
@@ -613,7 +651,7 @@ function lows(list) {
     const tr = el('tr');
     tr.append(dayCell(T.dayOf(r.t), dayText(T.dayOf(r.t))));
     tr.append(el('td', 'num', T.clockText(r.t)));
-    tr.append(el('td', r.v < 0 ? 'num minus' : 'num', T.heightText(r.v)));
+    tr.append(el('td', r.v < 0 ? 'num minus' : 'num', hText(r.v)));
     body.append(tr);
   }
   t.append(body);
@@ -848,6 +886,7 @@ addEventListener('resize', () => {
 // ---- start -------------------------------------------------------------------------------
 
 (async () => {
+  sayUnit();
   // The start station's id is known before the 470 KB list is: it is in the URL, or it is
   // San Francisco. Its two NOAA requests go out now, alongside the list, instead of after
   // it -- on a phone link that was the difference between 5.6 s and ~2.5 s to the answer.

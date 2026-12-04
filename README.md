@@ -7,7 +7,7 @@ countdown, the day's exact times and heights, and the curve — shown in **the s
 local time, not yours**.
 
 - **Search** a harbour, bay or pier, or press **Nearest me**.
-- Heights are feet above **MLLW** (mean lower low water).
+- Heights are above **MLLW** (mean lower low water), in feet or metres: the ft | m switch on the headline card, remembered; until it is pressed, the browser's language decides (feet for the US, Liberia, Myanmar, a bare `en`). NOAA is always asked for feet and the page converts only when a height becomes text.
 - Where NOAA publishes an hourly harmonic series, the curve *is* that series. Subordinate
   stations publish only high and low water, so there the curve is interpolated between
   them — a shape, not a prediction. The caption always says which you are looking at.

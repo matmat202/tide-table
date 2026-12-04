@@ -282,10 +282,10 @@ export function observedLines(observed, date) {
 // Within a quarter of a foot the honest word is 'as predicted': that is about the spread
 // of an ordinary calm day at most gauges, and calling 0.1 ft 'above' would be noise.
 export const CALM_FT = 0.25;
-export function departureText(diff) {
+export function departureText(diff, unit = 'ft') {
   if (!Number.isFinite(diff)) return '';
   if (Math.abs(diff) < CALM_FT) return 'about as predicted';
-  return `${Math.abs(diff).toFixed(1)}${NB}ft ${diff > 0 ? 'above' : 'below'} the prediction`;
+  return `${heightIn(Math.abs(diff), unit)} ${diff > 0 ? 'above' : 'below'} the prediction`;
 }
 
 // Water temperature: NOAA's `date=latest` returns one reading. Null on anything else.
@@ -376,6 +376,34 @@ export const NB = '\u00a0';
 
 export const heightText = (v, unit = 'ft') =>
   `${v >= 0 ? '' : '\u2212'}${Math.abs(v).toFixed(1)}${NB}${unit}`;
+
+// ---- feet or metres -----------------------------------------------------------------------
+//
+// NOAA is asked for feet (units=english) and every height in the page's data stays in feet;
+// the reader's unit is applied only here, when a height becomes text. 431 stations are off
+// Mexico, Central America and the Pacific, where nobody reads a tide in feet. Metres print
+// to the centimetre: one decimal of a metre is 0.33 ft, three times coarser than the feet.
+export const M_PER_FT = 0.3048;
+export const DECIMALS = { ft: 1, m: 2 };
+export const parseUnit = (raw) => (raw === 'ft' || raw === 'm' ? raw : null);
+export const toUnit = (ft, unit) => (unit === 'm' ? ft * M_PER_FT : ft);
+export function heightIn(ft, unit = 'ft') {
+  const u = unit === 'm' ? 'm' : 'ft';
+  const v = toUnit(ft, u);
+  return `${v >= 0 ? '' : '\u2212'}${Math.abs(v).toFixed(DECIMALS[u])}${NB}${u}`;
+}
+
+// Feet where tide tables are printed in feet -- the US, Liberia, Myanmar -- else metres.
+// From the reader's first browser language: 'en-US' is feet, 'es-MX' and 'en-GB' metres. A
+// bare 'en' names no country and keeps the page's old default, feet; a bare 'es' is metres.
+const FEET = new Set(['US', 'LR', 'MM']);
+export function defaultUnit(langs) {
+  const first = (Array.isArray(langs) ? langs : []).find((l) => typeof l === 'string' && l);
+  if (!first) return 'ft';
+  const m = /^[A-Za-z]{2,3}(?:-[A-Za-z]{4})?-([A-Za-z]{2}|\d{3})(?:$|-)/.exec(first);
+  if (!m) return /^en$/i.test(first) ? 'ft' : 'm';
+  return FEET.has(m[1].toUpperCase()) ? 'ft' : 'm';
+}
 
 // ---- the month's best low tides, in daylight ----------------------------------------------
 //
@@ -525,12 +553,13 @@ export function highestHighs(rows, now, n = 5) {
     .slice(0, n > 0 ? n : 0);
 }
 
-// How a high tide stands against the flood level. Within 0.05 ft either way is "at" it: the
-// page prints one decimal, and "0.0 ft below" reads as a contradiction.
-export function floodMarginText(v, flood) {
+// How a high tide stands against the flood level. Within half the last printed digit either
+// way is "at" it -- 0.05 ft, 0.005 m -- because "0.0 ft below" reads as a contradiction.
+export function floodMarginText(v, flood, unit = 'ft') {
   const d = flood - v;
-  if (Math.abs(d) < 0.05) return 'at flood level';
-  return d > 0 ? `${heightText(d)} below` : `${heightText(-d)} over`;
+  const u = unit === 'm' ? 'm' : 'ft';
+  if (Math.abs(toUnit(d, u)) < 0.5 * 10 ** -DECIMALS[u]) return 'at flood level';
+  return d > 0 ? `${heightIn(d, u)} below` : `${heightIn(-d, u)} over`;
 }
 
 // ---- currents (tide-currents) -------------------------------------------------------------
