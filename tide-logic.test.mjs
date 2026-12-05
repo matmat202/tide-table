@@ -463,10 +463,14 @@ for (const g of facts.gauges) {
   eq('words: below', L.departureText(-0.6), '0.6\u00a0ft below the prediction');
   // departureText's `diff > 0` cannot be told from `diff >= 0`: they differ only at
   // diff === 0 (and -0), and both are caught by the `Math.abs(diff) < CALM_FT` line
-  // above, which returns 'about as predicted'. Compared both versions over 400,008
-  // inputs -- every ten-thousandth from -20 to +20 ft plus 0, -0, NaN, +/-Infinity
-  // and +/-Number.MIN_VALUE -- and they never disagree. Accepted in
-  // projects/mutation-audit/pins.json rather than pinned by a test (2026-11-22).
+  // above, which returns 'about as predicted'. Re-measured 2026-12-05 after this line
+  // was changed to call heightIn: both versions compared over 800,016 inputs -- every
+  // ten-thousandth from -20 to +20 in feet AND in metres, plus 0, -0, NaN, +/-Infinity
+  // and +/-Number.MIN_VALUE -- 0 disagreements, with a guard-removed control that DOES
+  // separate them at 0 ('over' vs 'below'), so the zero is equivalence and not a sweep
+  // that never reached the line. Accepted in projects/mutation-audit/pins.json rather
+  // than pinned by a test. The premise -- that the guard above returns early at 0 -- is
+  // pinned by the 2026-12-05 block at the foot of this file.
   eq('words: no number, no words', L.departureText(NaN), '');
   // Which gauge to read.
   const st = (id, lat, lng, g) => ({ id, lat, lng, ...(g ? { g: 1 } : {}) });
@@ -1083,6 +1087,47 @@ eq('recent: a malformed id is not stored', L.pushRecent(['A000001'], 'x'), ['A00
   const cur = [{ t: '2026-12-02 19:15', type: 'slack' }, { t: '2026-12-02 21:27', type: 'ebb', kn: 1 },
                { t: '2026-12-03 00:41', type: 'slack' }];
   eq('when: currents mark the same way', cur.map((r) => L.rowWhen(r, '2026-12-02 20:25', cur)), ['past', 'next', '']);
+}
+
+// --- edges mutwatch found unpinned (2026-12-05) -----------------------------------------------
+//
+// Two real gaps and two provable equivalents, on the same three lines. Kept apart on purpose:
+// the first two kill a mutant, the last four only prove WHY the other two cannot be killed.
+{
+  // (1) heightIn's `v >= 0` sign test. `v > 0` differs from it at exactly 0 and nowhere else,
+  // and 0.0 ft is a real reading -- a tide sitting on the datum -- so "−0.0 ft" is reachable
+  // from the feed, not a contrived input. heightText already had this check; heightIn, which
+  // is what the page actually calls once a unit is chosen, did not. -0 is the other witness:
+  // `-0 >= 0` is true and `-0 > 0` is false, so it separates the two the same way.
+  eq('a tide at the datum is 0.0, not −0.0', L.heightIn(0), `0.0${L.NB}ft`);
+  eq('negative zero is not a negative height', L.heightIn(-0), `0.0${L.NB}ft`);
+  eq('a tide at the datum is 0.00 m, not −0.00 m', L.heightIn(0, 'm'), `0.00${L.NB}m`);
+  eq('negative zero is not a negative height, in metres', L.heightIn(-0, 'm'), `0.00${L.NB}m`);
+
+  // (2) The width of the "at flood level" band is half the last printed digit: 0.05 ft, 0.005 m.
+  // The suite tested 0.03 (inside) and exactly 0.05 (outside) but nothing in between, so any
+  // NARROWING of the band survived -- 0.5 * 11 ** -1 is 0.0455, and every d between 0.0455 and
+  // 0.05 then prints "0.0 ft below", the contradiction the band exists to prevent. These two sit
+  // in that gap. The thresholds are written as literals, not read from DECIMALS, so a mutant
+  // that moves DECIMALS cannot move the test with it.
+  eq('0.048 ft short is at flood level, not "0.0 ft below"', L.floodMarginText(7.002, 7.05), 'at flood level');
+  eq('0.0047 m short is at flood level, not "0.00 m below"', L.floodMarginText(7.0345, 7.05, 'm'), 'at flood level');
+
+  // (3) and (4) are NOT kills. floodMarginText's `d > 0` and departureText's `diff > 0` cannot be
+  // told from `>=`: the two differ only at exactly 0 (and -0), and in both functions the line
+  // above returns early there -- the flood band catches |d| < 0.05 ft, CALM_FT catches
+  // |diff| < 0.25 ft. So 0 never reaches either ternary and both mutants are equivalent,
+  // accepted in projects/mutation-audit/pins.json rather than killed. Asserting a literal
+  // 'below' at d === 0 would pin behaviour the shipped code cannot produce.
+  // What these four checks pin is the PREMISE: that each enclosing guard still returns early at
+  // zero. If CALM_FT or the flood band ever became 0, the equivalence would quietly stop holding
+  // and nothing else in the suite would notice -- these would red instead.
+  eq('a high exactly at the flood level never reaches the above/below ternary',
+     L.floodMarginText(7.05, 7.05), 'at flood level');
+  eq('and the same in metres', L.floodMarginText(7.05, 7.05, 'm'), 'at flood level');
+  eq('a departure of exactly zero never reaches the above/below ternary',
+     L.departureText(0), 'about as predicted');
+  eq('and negative zero does not either', L.departureText(-0), 'about as predicted');
 }
 
 console.log(`${pass} passed, ${fail} failed`);
