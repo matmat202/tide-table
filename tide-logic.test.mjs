@@ -690,6 +690,17 @@ ok('the sun grid spans the year and both polar cases',
   eq('SF caption names both', L.sunText('2026-12-05', ...sf), 'sunrise 7:10 am, sunset 4:50 pm');
   eq('polar night is dark all day', L.nightBands('2026-12-21', 71.29, -156.79, 'America/Anchorage'), [[0, 1440]]);
   eq('polar day is never dark', L.nightBands('2026-06-21', 71.29, -156.79, 'America/Anchorage'), []);
+  // The EDGE of the midnight sun, where this date is polar day but its neighbours are not.
+  // Deep inside polar day (Utqiagvik in June, above) all three days nightBands walks are
+  // polar, so the `k === 0` guard is indistinguishable from `k !== 0` or `k === 1` there --
+  // both of those survived the whole suite until these two cases were added. At 66.6N the
+  // season is days long, so the guard's own day is the only one that can supply the band.
+  eq('Arctic Circle, 4 Jun: the last minutes of dark either side of midnight',
+    L.nightBands('2026-06-04', 66.6, 0, 'UTC'), [[0, 26], [1423, 1440]]);
+  // 6 Jul 2026 at 66.6N is still midnight sun: never dark. Reading the NEXT day's polar flag
+  // instead of this one's turns that into dark-all-day -- the worst possible inversion.
+  eq('Arctic Circle, 6 Jul: midnight sun is never dark, not always dark',
+    L.nightBands('2026-07-06', 66.6, 0, 'UTC'), []);
   eq('polar captions', [L.sunText('2026-12-21', 71.29, -156.79, 'America/Anchorage'),
     L.sunText('2026-06-21', 71.29, -156.79, 'America/Anchorage')], ['the sun does not rise', 'the sun does not set']);
   // Bethel in June sets after midnight: the dark is the small hours between the PREVIOUS
