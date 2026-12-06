@@ -441,8 +441,22 @@ const cosH = (lat, decl) => Math.cos(ZENITH * RAD) / (Math.cos(lat * RAD) * Math
 // Sunrise and sunset on a station's calendar date, as station wall-clock strings, so they
 // compare directly against NOAA's rows. `polar` is 'day' or 'night' when the sun never
 // sets or never rises; rise and set are then null.
+//
+// The equations find the sun's events around solar noon on the UTC date, and near the date
+// line that is the station's NEIGHBOURING day: Massacre Bay (Attu, 173°E, on Adak's clock)
+// got Dec 4's sunrise and sunset when asked for Dec 5, so no low tide there was ever "in
+// daylight" (17 stations). So a sunrise landing on the wrong wall date is recomputed a day over.
 export function sunWall(date, lat, lng, tz) {
-  const [y, m, d] = date.split('-').map(Number);
+  const s = sunPair(date, 0, lat, lng, tz);
+  if (s.polar) return s;
+  // Sunrise decides: a sunset after midnight is real in an Alaskan June (Bethel, 00:24).
+  const r = s.rise.slice(0, 10), off = r < date ? 1 : r > date ? -1 : 0;
+  return off ? sunPair(date, off, lat, lng, tz) : s;
+}
+
+function sunPair(date, shift, lat, lng, tz) {
+  const [y, m, dd] = date.split('-').map(Number);
+  const d = dd + shift;
   const base = Date.UTC(y, m - 1, d) / 86400e3 + 2440587.5;
   let noon = 720 - 4 * lng;
   for (let i = 0; i < 2; i++) noon = 720 - 4 * lng - solar(base + noon / 1440).eot;
@@ -459,6 +473,43 @@ export function sunWall(date, lat, lng, tz) {
     return wallNow(new Date(Date.UTC(y, m - 1, d) + t * 60e3), tz);
   };
   return { rise: event(-1), set: event(1), polar: null };
+}
+
+// The dark stretches of a station's calendar day, as [from, to] minutes after its midnight
+// (0..1440), for shading the day's curve: a low at 6 am in December is under the stars.
+// The neighbouring days' daylight is folded in too, because under a fixed-offset zone that
+// is hours off the sun (Etc/GMT±N for a station NOAA files without a state) a sunrise or
+// sunset can land on the calendar day either side, and taking only this date's pair would
+// then shade the afternoon. A polar-day date is light throughout; polar night dark.
+export function nightBands(date, lat, lng, tz) {
+  const t0 = wallMinutes(`${date} 00:00`);
+  const lit = [];
+  for (const k of [-1, 0, 1]) {
+    const d = new Date((t0 + k * 1440) * 60000).toISOString().slice(0, 10);
+    const s = sunWall(d, lat, lng, tz);
+    if (s.polar === 'day' && k === 0) lit.push([0, 1440]);
+    if (s.polar) continue;
+    // Days in order, so the spans come in order. One reaching past either midnight needs no
+    // clamp: the walk below skips what lies before 0, and nothing past 1440 is pushed.
+    const a = wallMinutes(s.rise) - t0, b = wallMinutes(s.set) - t0;
+    if (b > 0 && a < 1440) lit.push([a, b]);
+  }
+  const dark = [];
+  let at = 0;
+  for (const [a, b] of lit) {
+    if (a > at) dark.push([at, a]);
+    at = Math.max(at, b);
+  }
+  if (at < 1440) dark.push([at, 1440]);
+  return dark;
+}
+
+// The chart caption's sun clause, which says in words what the shading draws.
+export function sunText(date, lat, lng, tz) {
+  const s = sunWall(date, lat, lng, tz);
+  if (s.polar === 'night') return 'the sun does not rise';
+  if (s.polar === 'day') return 'the sun does not set';
+  return `sunrise ${clockText(s.rise)}, sunset ${clockText(s.set)}`;
 }
 
 // The `n` lowest low tides between sunrise and sunset, lowest first (earlier first on a

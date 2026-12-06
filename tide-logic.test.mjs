@@ -682,6 +682,35 @@ ok('the sun grid spans the year and both polar cases',
     agree === facts.sun.length, wrong.join(' | '));
 }
 
+// --- the day's dark hours, shaded on the curve (2026-12-05) ------------------------------
+{
+  const sf = [37.8063, -122.4659, 'America/Los_Angeles'];
+  // 07:10 is minute 430 and 16:50 is 1010: SF's sun on 2026-12-05, from sunWall itself.
+  eq('SF night is before sunrise and after sunset', L.nightBands('2026-12-05', ...sf), [[0, 430], [1010, 1440]]);
+  eq('SF caption names both', L.sunText('2026-12-05', ...sf), 'sunrise 7:10 am, sunset 4:50 pm');
+  eq('polar night is dark all day', L.nightBands('2026-12-21', 71.29, -156.79, 'America/Anchorage'), [[0, 1440]]);
+  eq('polar day is never dark', L.nightBands('2026-06-21', 71.29, -156.79, 'America/Anchorage'), []);
+  eq('polar captions', [L.sunText('2026-12-21', 71.29, -156.79, 'America/Anchorage'),
+    L.sunText('2026-06-21', 71.29, -156.79, 'America/Anchorage')], ['the sun does not rise', 'the sun does not set']);
+  // Bethel in June sets after midnight: the dark is the small hours between the PREVIOUS
+  // evening's sunset (00:24 of this date) and this morning's rise, then from the late
+  // sunset on. Taking only this date's own pair would shade 00:00-00:24 as light.
+  const bethel = L.nightBands('2026-06-21', 60.79, -161.76, 'America/Anchorage');
+  ok('Bethel in June: dark starts after the previous sunset, not at midnight',
+    bethel.length === 1 && bethel[0][0] > 0 && bethel[0][1] < 360, JSON.stringify(bethel));
+  // Massacre Bay, Attu: 173 E on Adak's clock. Before the 2026-12-05 fix sunWall gave Dec 4's
+  // sun for Dec 5, every low read as dark, and the month's daylight list was always empty.
+  const attu = { lat: 52.84, lng: 173.195, tz: 'America/Adak' };
+  eq('Attu gets its own day\'s sun', L.sunWall('2026-12-05', attu.lat, attu.lng, attu.tz),
+    { rise: '2026-12-05 10:23', set: '2026-12-05 18:12', polar: null });
+  eq('Attu night bands', L.nightBands('2026-12-05', attu.lat, attu.lng, attu.tz), [[0, 623], [1092, 1440]]);
+  eq('an Attu low at 1 pm is in daylight',
+    L.daylightLows([{ t: '2026-12-05 13:00', v: -0.3, type: L.L }, { t: '2026-12-05 03:00', v: -0.9, type: L.L }],
+      attu, '2026-12-05 00:00', 5).map((r) => r.t), ['2026-12-05 13:00']);
+  ok('every band lies inside the day and in order', [sf, [52.84, 173.195, 'America/Adak'], [-9.3833, -171.25, 'Etc/GMT-13']]
+    .every((p) => L.nightBands('2026-03-08', ...p).every(([a, b], i, all) => a >= 0 && b <= 1440 && a < b && (!i || all[i - 1][1] < a))));
+}
+
 // --- tidal currents (tide-currents) -------------------------------------------------------
 for (const st of facts.currents) {
   const rows = L.parseCurrents(load(st.id, 'currents'));

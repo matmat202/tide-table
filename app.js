@@ -303,6 +303,18 @@ function chart(day, now) {
   const top = padY + 14, bottom = floorY - 20;
   const y = (v) => bottom - ((v - lo) / span) * (bottom - top);
 
+  // Night, behind everything: a low at 6:30 am in December is under the stars, and whether
+  // a tide falls in daylight is the first thing a tidepooler asks of the curve. The caption
+  // gives the same sunrise and sunset in words.
+  for (const [a, b] of T.nightBands(day.date, current.lat, current.lng, current.tz)) {
+    const r = document.createElementNS(svg.namespaceURI, 'rect');
+    r.setAttribute('class', 'night');
+    r.setAttribute('x', x(t0 + a).toFixed(1)); r.setAttribute('width', (x(t0 + b) - x(t0 + a)).toFixed(1));
+    r.setAttribute('y', padY - 8); r.setAttribute('height', floorY - padY + 8);
+    r.setAttribute('fill', 'var(--sunk)');
+    svg.append(r);
+  }
+
   // Midnight, 06, 12, 18 gridlines, so the curve can be read against the clock.
   for (let h = 0; h <= 24; h += 6) {
     const gx = x(t0 + h * 60);
@@ -494,11 +506,13 @@ function render() {
     : `range ${hText(day.range)}`;
   const capDay = longDay === 'today' ? dayText(day.date) : longDay;
   const gaugeCap = drewGauge ? ' Dark line: what the gauge measured.' : '';
+  const sun = T.sunText(day.date, current.lat, current.lng, current.tz);
+  const sunCap = sun === 'the sun does not set' ? ' No night: the sun does not set.' : ` Shaded: night (${sun}).`;
   fig.append(el('figcaption', null, (usedHourly
     ? `${capDay} · ${range} · curve from NOAA's hourly harmonic series.`
     : `${capDay} · ${range} · curve interpolated between high and low water (${hourly.length
       ? "NOAA's hourly series did not arrive for this day" : copied ? 'the saved copy holds high and low water only'
-        : 'this station publishes no hourly series'}).`) + gaugeCap));
+        : 'this station publishes no hourly series'}).`) + sunCap + gaugeCap));
   out.append(fig);
   if (water) out.append(measured(water, longDay));
 
