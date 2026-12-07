@@ -592,7 +592,10 @@ function rangeBlock(monthRows, now) {
     svg.append(bar);
     // A label is wider than its bar, so it clears the tallest bar it spans, not just its own.
     const clear = Math.max(...days.slice(Math.max(0, i - 1), i + 2).map(hOf));
-    if (isBig.has(d.date) || isSmall.has(d.date)) text(x + slot / 2, floor - clear - 6, dayText(d.date, false));
+    if (isBig.has(d.date) || isSmall.has(d.date)) {
+      const str = dayText(d.date, false);
+      text(T.labelX(x + slot / 2, str, W), floor - clear - 6, str);
+    }
   });
   text(padX, Hh - 5, 'Today', 'start');
   text(W - padX, Hh - 5, dayText(days[days.length - 1].date, false), 'end');

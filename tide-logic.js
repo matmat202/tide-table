@@ -561,6 +561,17 @@ export function swingTurns(days, w = 4) {
   return { big, small };
 }
 
+// Where a label centred over bar `cx` must sit so that none of it leaves a chart `W` wide.
+// Today can be a turn (the window starts a day back), so the first bar's date was centred
+// half off the chart: San Francisco, 2026-12-07, read "ec 7" on a 390px phone. The width is
+// an estimate -- 0.6em a character, above what "Dec 7" measures in the page's sans -- since
+// the chart is drawn before it is in the document and so cannot be measured.
+export function labelX(cx, text, W, size = 12) {
+  const half = String(text).length * size * 0.3;
+  if (W < 2 * half) return W / 2;
+  return Math.min(W - half, Math.max(half, cx));
+}
+
 // ---- the month's highest tides (king-tides) -----------------------------------------------
 //
 // King tides are the year's highest predicted highs. A height alone means nothing to a

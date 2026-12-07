@@ -813,6 +813,17 @@ for (const st of facts.currents) {
   eq('a peak in the middle', L.swingTurns(days(1, 3, 2)).big.map((d) => d.date), ['d1']);
   eq('a plateau counts once, on its first day', L.swingTurns(days(1, 3, 3, 1)).big.map((d) => d.date), ['d1']);
   eq('the last day is never a turn', L.swingTurns(days(1, 2, 3)), { big: [], small: [] });
+
+  // A bar label stays inside the chart (labelX). "Dec 7" at 12px: half-width 18 units.
+  eq('a label over the first bar is pushed in to its half-width', L.labelX(6, 'Dec 7', 375), 18);
+  eq('a label over the last bar is pulled in from the right edge', L.labelX(370, 'Dec 7', 375), 357);
+  eq('a label already inside does not move', L.labelX(200, 'Dec 7', 375), 200);
+  eq('exactly at the left bound it stays', L.labelX(18, 'Dec 7', 375), 18);
+  eq('one unit past the left bound it moves', L.labelX(17, 'Dec 7', 375), 18);
+  eq('exactly at the right bound it stays', L.labelX(357, 'Dec 7', 375), 357);
+  near('a wider label is held further in', L.labelX(0, 'Dec 24', 375), 21.6, 1e-9);
+  eq('the font size scales the bound', L.labelX(0, 'Dec 7', 375, 10), 15);
+  eq('a chart narrower than the label centres it', L.labelX(3, 'Dec 7', 30), 15);
   eq('the first day is never a turn', L.swingTurns(days(3, 2, 1)), { big: [], small: [] });
   eq('a trough in the middle', L.swingTurns(days(3, 1, 2)).small.map((d) => d.date), ['d1']);
   eq('w bounds the window', L.swingTurns(days(1, 5, 1, 1, 1, 1, 1, 2, 1), 2).big.map((d) => d.date), ['d1', 'd7']);
