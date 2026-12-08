@@ -208,13 +208,15 @@ function headline(station, now, withWater = true) {
   p.append(document.createTextNode(`${kind} water `));
   const b = el('b', null, T.clockText(next.t));
   p.append(b);
+  const nd = T.clockWhen(next.t, now).slice(T.clockText(next.t).length);
+  if (nd) p.append(document.createTextNode(nd));
   p.append(document.createTextNode(`, ${T.untilText(now, next.t)}`));
   box.append(p);
 
   const after = rows[T.nextTide(rows, now).index + 1];
   const bits = [`${hText(next.v)} above MLLW`];
-  if (prev) bits.push(`last ${prev.type === T.H ? 'high' : 'low'} was ${T.clockText(prev.t)}`);
-  if (after) bits.push(`then ${after.type === T.H ? 'high' : 'low'} at ${T.clockText(after.t)}`);
+  if (prev) bits.push(`last ${prev.type === T.H ? 'high' : 'low'} was ${T.clockWhen(prev.t, now)}`);
+  if (after) bits.push(`then ${after.type === T.H ? 'high' : 'low'} at ${T.clockWhen(after.t, now)}`);
   box.append(el('p', 'after', bits.join(' · ')));
   if (withWater && water) box.append(measured(water));
   return box;

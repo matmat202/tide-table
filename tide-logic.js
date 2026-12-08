@@ -370,6 +370,23 @@ export function clockText(t) {
   return `${h}:${m[2]} ${suffix}`;
 }
 
+// "9:42 am tomorrow": a clock time with its day, said relative to `now` (both station wall
+// time) whenever it is not today. The headline's "then low at 9:42 am" at Pensacola,
+// 2026-12-08, was TOMORROW's low, read at 11 am beside a 9:58 pm high: a time already
+// passed, as far as the reader could tell. Within a day either side it says
+// tomorrow/yesterday; further out, the weekday.
+export function clockWhen(t, now) {
+  const c = clockText(t);
+  const a = /^(\d{4})-(\d{2})-(\d{2})/.exec(t || ''), b = /^(\d{4})-(\d{2})-(\d{2})/.exec(now || '');
+  if (!c || !a || !b) return c;
+  const ms = (m) => Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const days = Math.round((ms(a) - ms(b)) / 86400000);
+  if (days === 0) return c;
+  if (days === 1) return `${c} tomorrow`;
+  if (days === -1) return `${c} yesterday`;
+  return `${c} ${new Date(ms(a)).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}`;
+}
+
 // A line may break anywhere but between a number and its unit (unit-wrap-sweep: on a
 // 320px phone "49 min" split across two lines).
 export const NB = '\u00a0';
