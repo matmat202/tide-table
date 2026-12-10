@@ -179,6 +179,32 @@ export function curve(rows, steps = 240) {
   return out;
 }
 
+// The interpolated curve over ONE window [from, to] of wall-clock minutes -- the drawn day.
+// `curve` spreads its samples over the whole series, and the page holds a month of tides:
+// 480 samples over ~32 days is one every ~95 minutes, so a subordinate station's day was a
+// polygon that cut across its own highs and lows and stopped ~1.5 h short of each midnight
+// (Acapulco, 2026-12-10). Here the samples cover the window alone, and every extreme inside
+// it is sampled at its own minute, so the line passes through each plotted high and low.
+export function curveWindow(rows, from, to, steps = 289) {
+  if (rows.length < 2 || steps < 2 || !(to > from)) return [];
+  const ms = rows.map((r) => wallMinutes(r.t));
+  if (ms.some((m) => m === null)) return [];
+  const a = Math.max(from, ms[0]), b = Math.min(to, ms[ms.length - 1]);
+  if (b <= a) return [];
+  const at = [];
+  for (let i = 0; i < steps; i++) at.push(a + ((b - a) * i) / (steps - 1));
+  for (const m of ms) if (m > a && m < b) at.push(m);
+  at.sort((p, q) => p - q);
+  const out = [];
+  let seg = 0;
+  for (const m of at) {
+    while (seg < rows.length - 2 && ms[seg + 1] < m) seg++;
+    const am = ms[seg], bm = ms[seg + 1];
+    out.push({ m, v: bm > am ? between(rows[seg], rows[seg + 1], (m - am) / (bm - am)) : rows[seg].v });
+  }
+  return out;
+}
+
 // NOAA's hourly series as curve points. Preferred over `curve` wherever it exists,
 // because it comes from the full harmonic model instead of an interpolation between
 // extremes. That is not a stylistic preference, it is measured: scored against these very

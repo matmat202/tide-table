@@ -283,8 +283,9 @@ function chart(day, now) {
 
   const hourlyPts = T.curveFromHourly(hourly).filter((p) => inDay(p.m));
   const usedHourly = hourlyPts.length > 6;
-  // The interpolation needs the neighbouring extremes, or the curve stops at midnight.
-  const pts = usedHourly ? hourlyPts : T.curve(rows, 480).filter((p) => inDay(p.m));
+  // The interpolation needs the neighbouring extremes, or the curve stops at midnight; and
+  // it samples this day alone, or a month of rows leaves one point per ~95 minutes.
+  const pts = usedHourly ? hourlyPts : T.curveWindow(rows, t0, t1);
   if (!pts.length) {
     svg.setAttribute('aria-label', 'No curve available for this day.');
     return { svg, usedHourly };

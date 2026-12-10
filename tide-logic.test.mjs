@@ -576,6 +576,43 @@ eq('phase of a backwards stretch is nothing', L.phase(hi, lo, '2026-03-01 09:00'
     { t: '2026-03-01 06:00', v: 0, type: 'L' }, { t: '2026-03-01 06:00', v: 1, type: 'H' }], 5), []);
 }
 
+// curveWindow: the drawn day of a subordinate station, out of a MONTH of rows, as the page
+// holds them. Until 2026-12-10 the page called curve(monthRows, 480) and kept the samples
+// inside the day: one per ~95 minutes, cutting across every high and low and stopping well
+// short of both midnights. Each check below is one way that failure looked.
+{
+  const month = L.parseRows(load('9414290', 'month'));
+  const t0 = L.wallMinutes('2026-11-15 00:00'), t1 = t0 + 1440;
+  const day = month.filter((r) => r.t.startsWith('2026-11-15'));
+  const w = L.curveWindow(month, t0, t1);
+  ok('the day has its extremes to hit', day.length >= 3, `got ${day.length}`);
+  eq('the day curve starts at midnight and ends at the next', [w[0].m, w.at(-1).m], [t0, t1]);
+  ok('no gap between samples exceeds 6 minutes', w.every((p, i) => i === 0 || p.m - w[i - 1].m <= 6),
+    `widest ${Math.max(...w.slice(1).map((p, i) => p.m - w[i].m))}`);
+  ok('samples increase in time', w.every((p, i) => i === 0 || p.m >= w[i - 1].m));
+  eq('the line passes through every high and low of the day', day.map((r) => {
+    const p = w.find((q) => q.m === L.wallMinutes(r.t));
+    return p ? +p.v.toFixed(9) : null;
+  }), day.map((r) => +r.v.toFixed(9)));
+  // Off the extremes it is the same half-cosine the rest of the page uses, on the right pair.
+  const mid = w.find((p) => p.m === t0 + 720) || null;
+  const i = month.findIndex((r) => L.wallMinutes(r.t) > t0 + 720);
+  const want = L.between(month[i - 1], month[i], (t0 + 720 - L.wallMinutes(month[i - 1].t))
+    / (L.wallMinutes(month[i].t) - L.wallMinutes(month[i - 1].t)));
+  ok('noon lies on the half-cosine between its bracketing tides', mid && Math.abs(mid.v - want) < 1e-9,
+    `got ${mid && mid.v} want ${want}`);
+  // The edges: a window past the series is clipped to it, never extrapolated.
+  const first = L.wallMinutes(month[0].t), last = L.wallMinutes(month.at(-1).t);
+  const edge = L.curveWindow(month, first - 600, first + 600);
+  eq('a window before the first tide starts at that tide', [edge[0].m, +edge[0].v.toFixed(9)], [first, month[0].v]);
+  const tail = L.curveWindow(month, last - 600, last + 600);
+  eq('a window after the last tide ends at that tide', [tail.at(-1).m, +tail.at(-1).v.toFixed(9)], [last, month.at(-1).v]);
+  eq('nothing to draw: one row, an empty window, a window outside the series', [
+    L.curveWindow(month.slice(0, 1), t0, t1), L.curveWindow(month, t1, t0),
+    L.curveWindow(month, last + 10, last + 100), L.curveWindow(month, t0, t1, 1)], [[], [], [], []]);
+  eq('an unknown bound draws nothing, not NaN', [L.curveWindow(month, NaN, t1).length, L.curveWindow(month, t0, NaN).length], [0, 0]);
+}
+
 // distanceKm: pin the earth's radius itself. Half the equator is pi*R, so this fixes R to
 // the metre; the "about 560 km" check above tolerates 3 km and cannot.
 near('half way round the world is pi times the radius', L.distanceKm(0, 0, 0, 180), Math.PI * 6371, 1e-6);
